@@ -189,11 +189,12 @@ model VideoMetadata {
   colorSpace      String?
   colorTransfer   String?
   colorPrimaries  String?
-  videoBitrate    Int?
-  overallBitrate  Int?
+  /// Bits per second. Double precision: very high-bitrate sources exceed 32-bit integers.
+  videoBitrate    Float?
+  overallBitrate  Float?
   hasAudio        Boolean  @default(false)
   audioCodec      String?
-  audioBitrate    Int?
+  audioBitrate    Float?
   audioSampleRate Int?
   audioChannels   Int?
   isFaststart     Boolean?

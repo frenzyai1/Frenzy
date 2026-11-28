@@ -32,6 +32,14 @@ async function reject(assetId: string, userId: string, reason: string, details?:
   return "rejected" as const;
 }
 
+/** Final-attempt failure for reasons other than invalid media (storage/database outage, ...). */
+export async function markAnalysisFailed(assetId: string, err: Error) {
+  const asset = await prisma.videoAsset.findUnique({ where: { id: assetId } });
+  if (!asset || (asset.status !== "UPLOADED" && asset.status !== "ANALYZING")) return;
+  await prisma.videoAsset.update({ where: { id: assetId }, data: { status: "FAILED", failureReason: "We couldn't analyze this file because of a temporary server problem. Please upload it again." } });
+  await logEvent({ level: "ERROR", category: "UPLOAD", message: `Analysis failed after all retries: ${err.message.slice(0, 500)}`, userId: asset.userId, assetId });
+}
+
 /**
  * Validates an uploaded original (magic bytes + ffprobe), stores its metadata and TikTok
  * readiness report, and makes it available for optimization.

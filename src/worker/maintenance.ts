@@ -66,6 +66,11 @@ export async function reconcileQueues(staleMs = 5 * 60 * 1000) {
     const existing = await analyzeQueue.getJob(`analyze-${a.id}`);
     const state = existing ? await existing.getState() : null;
     if (state && state !== "completed" && state !== "failed") continue;
+    if (state === "failed") {
+      const { markAnalysisFailed } = await import("@/worker/analyze");
+      await markAnalysisFailed(a.id, new Error(existing?.failedReason ?? "analysis failed"));
+      continue;
+    }
     await existing?.remove().catch(() => undefined);
     await prisma.videoAsset.update({ where: { id: a.id }, data: { status: "UPLOADED" } });
     await enqueueAnalyze(a.id);

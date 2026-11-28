@@ -268,3 +268,25 @@ describe("account deletion", () => {
     expect(await headObject(asset.storageKey)).toBeNull();
   });
 });
+
+describe("large-file robustness", () => {
+  it("stores bitrates above 2^31 bps (very high-bitrate sources)", async () => {
+    const { metadataRow } = await import("@/worker/analyze");
+    const u = await prisma.user.create({ data: { email: uniqueEmail("bitrate"), emailVerified: new Date() } });
+    const asset = await prisma.videoAsset.create({ data: { userId: u.id, kind: "ORIGINAL", status: "ANALYZING", originalFilename: "x.mov", contentType: "video/quicktime", sizeBytes: BigInt(1024 ** 3), storageKey: `test/${Date.now()}` } });
+    const meta = { container: "mov,mp4", durationSec: 2, width: 3840, height: 2160, displayWidth: 3840, displayHeight: 2160, rotation: 0, fps: 60, frameCount: 120, videoCodec: "rawvideo", videoProfile: null, pixelFormat: "yuv422p10le", bitDepth: 10, colorSpace: null, colorTransfer: null, colorPrimaries: null, videoBitrate: 4_294_967_296, overallBitrate: 4_294_967_296, hasAudio: false, audioCodec: null, audioBitrate: null, audioSampleRate: null, audioChannels: null, hasVideo: true };
+    const row = await prisma.videoMetadata.create({ data: { assetId: asset.id, ...metadataRow(meta, {}, false) } });
+    expect(row.overallBitrate).toBe(4_294_967_296);
+  });
+
+  it("marks an upload FAILED (not stuck analyzing) when analysis keeps failing", async () => {
+    const { markAnalysisFailed } = await import("@/worker/analyze");
+    const u = await prisma.user.create({ data: { email: uniqueEmail("stuck"), emailVerified: new Date() } });
+    const asset = await prisma.videoAsset.create({ data: { userId: u.id, kind: "ORIGINAL", status: "ANALYZING", originalFilename: "x.mp4", contentType: "video/mp4", sizeBytes: BigInt(10), storageKey: `test/${Date.now()}-b` } });
+    await markAnalysisFailed(asset.id, new Error("storage unavailable"));
+    const after = await prisma.videoAsset.findUniqueOrThrow({ where: { id: asset.id } });
+    expect(after.status).toBe("FAILED");
+    expect(after.failureReason).toMatch(/temporary server problem/);
+    expect(await prisma.systemEvent.count({ where: { assetId: asset.id, level: "ERROR" } })).toBe(1);
+  });
+});

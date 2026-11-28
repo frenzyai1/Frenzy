@@ -13,7 +13,7 @@ import { closeQueues, getQueue, QUEUE_NAMES } from "@/lib/queue";
 import { HEARTBEAT_TTL_SEC, WORKER_KEY_PREFIX, type WorkerHeartbeat } from "@/lib/monitoring";
 import { logEvent } from "@/lib/events";
 import { ffmpegVersion } from "@/lib/video/ffmpeg";
-import { analyzeAsset } from "@/worker/analyze";
+import { analyzeAsset, markAnalysisFailed } from "@/worker/analyze";
 import { transcodeJob } from "@/worker/transcode";
 import { runMaintenance } from "@/worker/maintenance";
 import { PermanentError } from "@/worker/errors";
@@ -34,7 +34,14 @@ if (ROLE === "all" || ROLE === "analyze") {
   workers.push(
     new Worker(
       QUEUE_NAMES.analyze,
-      async (job: Job<{ assetId: string }>) => analyzeAsset(job.data.assetId),
+      async (job: Job<{ assetId: string }>) => {
+        try {
+          return await analyzeAsset(job.data.assetId);
+        } catch (err) {
+          if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) await markAnalysisFailed(job.data.assetId, err as Error);
+          throw err;
+        }
+      },
       { connection: createRedisConnection(), concurrency: ANALYZE_CONCURRENCY },
     ),
   );
@@ -127,7 +134,8 @@ async function main() {
     console.error("ffmpeg was not found on PATH (set FFMPEG_PATH). Refusing to start.");
     process.exit(1);
   }
-  await cleanupTmpDir(0).catch(() => 0);
+  // Remove leftovers from crashed runs (older than the 6h max job time, so other workers sharing the dir are safe).
+  await cleanupTmpDir(7 * 3600 * 1000).catch(() => 0);
   await scheduleMaintenance();
   await heartbeat();
   setInterval(() => void heartbeat(), 10_000).unref();

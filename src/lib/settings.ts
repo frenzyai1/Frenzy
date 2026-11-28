@@ -55,10 +55,13 @@ export const SETTING_DESCRIPTIONS: Record<keyof PlatformSettings, string> = {
   processedRetentionDays: "Days optimized outputs are kept before automatic deletion (0 = until the user deletes them).",
 };
 
-let cache: { at: number; value: PlatformSettings } | null = null;
+// Shared on globalThis: Next.js may load separate module instances for pages and route
+// handlers, and an admin change must be visible to all of them immediately.
+const store = globalThis as unknown as { frenzySettingsCache?: { at: number; value: PlatformSettings } | null };
 const CACHE_MS = 5_000;
 
 export async function getSettings(opts: { fresh?: boolean } = {}): Promise<PlatformSettings> {
+  const cache = store.frenzySettingsCache;
   if (!opts.fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.value;
   const rows = await prisma.systemSetting.findMany();
   const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS };
@@ -67,7 +70,7 @@ export async function getSettings(opts: { fresh?: boolean } = {}): Promise<Platf
   }
   const parsed = platformSettingsSchema.safeParse(merged);
   const value = parsed.success ? parsed.data : DEFAULT_SETTINGS;
-  cache = { at: Date.now(), value };
+  store.frenzySettingsCache = { at: Date.now(), value };
   return value;
 }
 
@@ -84,7 +87,7 @@ export async function updateSettings(patch: Partial<PlatformSettings>, actorId: 
       }),
     ),
   );
-  cache = { at: Date.now(), value: next };
+  store.frenzySettingsCache = { at: Date.now(), value: next };
   return next;
 }
 

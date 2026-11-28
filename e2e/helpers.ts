@@ -54,3 +54,16 @@ export async function expectNoPaywall(page: Page) {
 export async function waitForJobDone(page: Page) {
   await expect(page.getByTestId("download-button")).toBeVisible({ timeout: 150_000 });
 }
+
+import { execFileSync } from "node:child_process";
+
+/** Promotes an account using the documented CLI (`npm run admin:promote -- email`). */
+export function promoteToAdmin(email: string) {
+  execFileSync("npx", ["tsx", "--env-file-if-exists=.env", "scripts/promote-admin.ts", email], { stdio: "pipe" });
+}
+
+export async function expectNoHorizontalOverflow(page: Page) {
+  // body has overflow-x: hidden as a safety net, so measure the real content width.
+  const overflow = await page.evaluate(() => Math.max(document.body.scrollWidth, document.querySelector("main")?.scrollWidth ?? 0) - window.innerWidth);
+  expect(overflow, `horizontal overflow on ${page.url()}`).toBeLessThanOrEqual(1);
+}

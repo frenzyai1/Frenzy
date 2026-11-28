@@ -148,7 +148,7 @@ export function JobView({ initial }: { initial: JobDTO }) {
         <Alert tone="info" title="File no longer stored">This result was removed by the retention policy or deleted. Run the optimization again any time.</Alert>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <CardHeader title={job.output?.metadata ? "Metadata comparison" : "Original metadata"} description="Inspected with FFprobe" icon={<Layers className="size-4" />} />
           {job.output?.metadata && job.input.metadata ? (

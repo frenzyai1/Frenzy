@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 
 export function SiteFooter() {
@@ -10,7 +11,7 @@ export function SiteFooter() {
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-silver-dim">
           <a href="/status" className="hover:text-silver-bright">System status</a>
-          <a href="/#fair-use" className="hover:text-silver-bright">Capacity &amp; safeguards</a>
+          <Link href="/#fair-use" className="hover:text-silver-bright">Capacity &amp; safeguards</Link>
           <a href="/login" className="hover:text-silver-bright">Sign in</a>
           <span className="text-silver-mute">© {new Date().getFullYear()} FRENZY METHOD</span>
         </div>

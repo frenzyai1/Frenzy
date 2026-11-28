@@ -37,7 +37,7 @@ export default async function OverviewPage() {
         <StatCard label="Failed" value={stats.failed} hint="Retry any time" icon={<XCircle className="size-4" />} tone="danger" />
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[1fr_380px]">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Card>
           <CardHeader
             title="Recent activity"

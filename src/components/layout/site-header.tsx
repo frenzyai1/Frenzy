@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo, FreeForeverBadge } from "@/components/brand/logo";
 import { ButtonLink } from "@/components/ui/button";
 
@@ -12,9 +13,9 @@ export function SiteHeader({ signedIn }: { signedIn?: boolean }) {
           </span>
         </div>
         <nav className="flex items-center gap-1 sm:gap-2">
-          <a href="/#features" className="hidden rounded-lg px-3 py-2 text-sm text-silver-dim hover:text-silver-bright sm:block">
+          <Link href="/#features" className="hidden rounded-lg px-3 py-2 text-sm text-silver-dim hover:text-silver-bright sm:block">
             Features
-          </a>
+          </Link>
           <a href="/status" className="hidden rounded-lg px-3 py-2 text-sm text-silver-dim hover:text-silver-bright sm:block">
             Status
           </a>

@@ -63,6 +63,8 @@ export function Optimizer({
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const waitingUploads = useRef<UploadItem[]>([]);
+  const activeUploads = useRef(0);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const selected = assets.find((a) => a.id === selectedId) ?? null;
@@ -79,19 +81,10 @@ export function Optimizer({
     return () => clearInterval(t);
   }, [needsPolling, refresh]);
 
-  useEffect(() => {
-    if (selected?.analysis && !userPickedProfile) setProfileKey(selected.analysis.recommendedProfile);
-  }, [selected?.id, selected?.analysis, userPickedProfile]);
+  // Until the user picks a profile, follow the analyzer's recommendation for the selected video.
+  const effectiveProfile: ProfileKey = userPickedProfile ? profileKey : (selected?.analysis?.recommendedProfile ?? profileKey);
 
   const patch = (localId: string, p: Partial<UploadItem>) => setUploads((u) => u.map((x) => (x.localId === localId ? { ...x, ...p } : x)));
-
-  // Upload scheduler: run at most `maxConcurrentUploads` at a time; the rest wait their turn.
-  useEffect(() => {
-    const active = uploads.filter((u) => u.state === "uploading" || u.state === "finalizing").length;
-    const next = uploads.filter((u) => u.state === "waiting").slice(0, Math.max(0, maxConcurrentUploads - active));
-    for (const item of next) void startUpload(item);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uploads, maxConcurrentUploads]);
 
   async function startUpload(item: UploadItem) {
     patch(item.localId, { state: "uploading", progress: 0 });
@@ -126,6 +119,19 @@ export function Optimizer({
     }
   }
 
+  // Upload scheduler: at most `maxConcurrentUploads` run at once; the rest wait their turn.
+  function pump() {
+    while (activeUploads.current < maxConcurrentUploads) {
+      const next = waitingUploads.current.shift();
+      if (!next) break;
+      activeUploads.current++;
+      void startUpload(next).finally(() => {
+        activeUploads.current--;
+        pump();
+      });
+    }
+  }
+
   function addFiles(files: FileList | File[]) {
     setError(null);
     const items: UploadItem[] = [];
@@ -140,6 +146,8 @@ export function Optimizer({
       }
     }
     setUploads((u) => [...items, ...u]);
+    waitingUploads.current.push(...items.filter((i) => i.state === "waiting"));
+    pump();
   }
 
   async function startJob() {
@@ -147,7 +155,7 @@ export function Optimizer({
     setStarting(true);
     setError(null);
     try {
-      const body = { assetId: selected.id, profileKey, custom: profileKey === "custom" ? custom : undefined };
+      const body = { assetId: selected.id, profileKey: effectiveProfile, custom: effectiveProfile === "custom" ? custom : undefined };
       const { job } = await api<{ job: { id: string } }>("/api/jobs", { method: "POST", body: JSON.stringify(body) });
       router.push(`/dashboard/jobs/${job.id}`);
     } catch (err) {
@@ -170,7 +178,7 @@ export function Optimizer({
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,420px)_1fr]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
       {/* Left: upload + library */}
       <div className="space-y-6">
         <div
@@ -221,7 +229,10 @@ export function Optimizer({
                 <div className="flex items-center justify-between gap-3">
                   <p className="truncate text-sm font-medium text-silver-bright">{u.file.name}</p>
                   {u.state === "error" || u.state === "waiting" ? (
-                    <button type="button" aria-label="Dismiss" onClick={() => setUploads((x) => x.filter((i) => i.localId !== u.localId))} className="text-silver-mute hover:text-silver-bright">
+                    <button type="button" aria-label="Dismiss" onClick={() => {
+                        waitingUploads.current = waitingUploads.current.filter((i) => i.localId !== u.localId);
+                        setUploads((x) => x.filter((i) => i.localId !== u.localId));
+                      }} className="text-silver-mute hover:text-silver-bright">
                       <X className="size-4" />
                     </button>
                   ) : u.state === "uploading" ? (
@@ -312,7 +323,7 @@ export function Optimizer({
                   </Button>
                 }
               />
-              <div className="grid gap-6 lg:grid-cols-[minmax(0,260px)_1fr]">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
                 <div className="mx-auto w-full max-w-[260px] overflow-hidden rounded-xl border border-line bg-black">
                   <video key={selected.id} src={selected.streamUrl ?? undefined} poster={selected.thumbnailUrl ?? undefined} controls playsInline preload="metadata" className="aspect-[9/16] w-full bg-black object-contain" data-testid="preview-video" />
                 </div>
@@ -334,14 +345,14 @@ export function Optimizer({
               <CardHeader title="Choose an optimization profile" description="All profiles are free and available to everyone." icon={<Wand2 className="size-4" />} />
               <ProfilePicker
                 profiles={profiles}
-                value={profileKey}
+                value={effectiveProfile}
                 recommended={selected.analysis?.recommendedProfile}
                 onChange={(k) => {
                   setProfileKey(k);
                   setUserPickedProfile(true);
                 }}
               />
-              {profileKey === "custom" && (
+              {effectiveProfile === "custom" && (
                 <div className="mt-4">
                   <CustomSettingsForm value={custom} onChange={setCustom} />
                 </div>

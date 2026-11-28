@@ -1,11 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { cn, timeAgo } from "@/lib/utils";
 
 type Item = { id: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string; type: string };
+
+async function fetchNotifications(): Promise<{ items: Item[]; unread: number } | null> {
+  const res = await fetch("/api/notifications", { cache: "no-store" }).catch(() => null);
+  return res?.ok ? res.json() : null;
+}
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
@@ -13,19 +18,21 @@ export function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
-    const res = await fetch("/api/notifications", { cache: "no-store" }).catch(() => null);
-    if (!res?.ok) return;
-    const data = await res.json();
-    setItems(data.items);
-    setUnread(data.unread);
-  }, []);
-
   useEffect(() => {
-    void load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
-  }, [load]);
+    let alive = true;
+    const tick = () =>
+      fetchNotifications().then((data) => {
+        if (!alive || !data) return;
+        setItems(data.items);
+        setUnread(data.unread);
+      });
+    void tick();
+    const t = setInterval(tick, 30_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {

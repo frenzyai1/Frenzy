@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "jsx": "react-jsx" },
+  "include": ["worker/**/*.ts", "src/**/*.ts", "src/types/**/*.d.ts"]
+}

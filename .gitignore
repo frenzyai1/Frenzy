@@ -155,3 +155,17 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# ── FRENZY METHOD ──
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+next-env.d.ts
+.env.local
+.env.*.local
+/tmp/
+.DS_Store
+tmp/
+.mail/

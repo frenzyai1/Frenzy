@@ -1,0 +1,322 @@
+// FRENZY METHOD — database schema.
+// 100% free product: there are intentionally NO credit, wallet, subscription,
+// plan, payment or invoice models anywhere in this schema.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum AssetKind {
+  ORIGINAL
+  PROCESSED
+}
+
+enum AssetStatus {
+  PENDING_UPLOAD // signed upload URL issued, waiting for the browser
+  UPLOADED       // object verified in storage, waiting for analysis
+  ANALYZING      // FFprobe inspection running
+  READY          // valid video, metadata available
+  REJECTED       // failed validation (not a real MP4/MOV, too long, ...)
+  FAILED         // upload never completed or storage error
+  DELETED        // storage object removed (user deletion or retention)
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+enum EventLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+enum EventCategory {
+  UPLOAD
+  PROCESSING
+  STORAGE
+  AUTH
+  WORKER
+  SYSTEM
+}
+
+// ───────────────────────── Auth.js models ─────────────────────────
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String    @unique
+  emailVerified  DateTime?
+  image          String?
+  passwordHash   String?
+  role           Role      @default(USER)
+  disabledAt     DateTime?
+  disabledReason String?
+  sessionVersion Int       @default(0)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  profile       UserProfile?
+  assets        VideoAsset[]
+  jobs          ProcessingJob[]
+  downloads     DownloadRecord[]
+  notifications Notification[]
+  auditLogs     AdminAuditLog[] @relation("AuditActor")
+
+  @@index([createdAt])
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Used for email verification ("verify:<email>") and password reset ("reset:<email>").
+/// `token` stores a SHA-256 hash; the raw token only ever exists in the emailed link.
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ───────────────────────── Application models ─────────────────────────
+
+model UserProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  displayName       String?
+  defaultProfileKey String?
+  notifyOnComplete  Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VideoAsset {
+  id               String      @id @default(cuid())
+  userId           String
+  kind             AssetKind
+  status           AssetStatus @default(PENDING_UPLOAD)
+  originalFilename String
+  storageKey       String      @unique
+  thumbnailKey     String?
+  contentType      String
+  sizeBytes        BigInt
+  failureReason    String?
+  /// TikTok readiness report produced by the analyzer.
+  analysis         Json?
+  expiresAt        DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  metadata    VideoMetadata?
+  inputJobs   ProcessingJob[] @relation("JobInput")
+  outputJob   ProcessingJob?  @relation("JobOutput")
+  downloads   DownloadRecord[]
+
+  @@index([userId, kind, createdAt])
+  @@index([status, createdAt])
+  @@index([expiresAt])
+}
+
+model VideoMetadata {
+  id              String   @id @default(cuid())
+  assetId         String   @unique
+  container       String?
+  durationSec     Float?
+  width           Int?
+  height          Int?
+  displayWidth    Int?
+  displayHeight   Int?
+  rotation        Int?
+  fps             Float?
+  frameCount      Int?
+  videoCodec      String?
+  videoProfile    String?
+  pixelFormat     String?
+  bitDepth        Int?
+  colorSpace      String?
+  colorTransfer   String?
+  colorPrimaries  String?
+  /// Bits per second. Double precision: very high-bitrate sources exceed 32-bit integers.
+  videoBitrate    Float?
+  overallBitrate  Float?
+  hasAudio        Boolean  @default(false)
+  audioCodec      String?
+  audioBitrate    Float?
+  audioSampleRate Int?
+  audioChannels   Int?
+  isFaststart     Boolean?
+  raw             Json
+  createdAt       DateTime @default(now())
+
+  asset VideoAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model ProcessingProfile {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  description String
+  settings    Json
+  isBuiltIn   Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  jobs ProcessingJob[]
+}
+
+model ProcessingJob {
+  id            String    @id @default(cuid())
+  userId        String
+  inputAssetId  String
+  outputAssetId String?   @unique
+  profileId     String
+  profileKey    String
+  /// Fully resolved encoder settings snapshot used for this job.
+  settings      Json
+  status        JobStatus @default(QUEUED)
+  progress      Float     @default(0)
+  stage         String?
+  attempts      Int       @default(0)
+  errorCode     String?
+  errorMessage  String?
+  workerId      String?
+  queuedAt      DateTime  @default(now())
+  startedAt     DateTime?
+  completedAt   DateTime?
+  processingMs  Int?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inputAsset  VideoAsset        @relation("JobInput", fields: [inputAssetId], references: [id], onDelete: Cascade)
+  outputAsset VideoAsset?       @relation("JobOutput", fields: [outputAssetId], references: [id], onDelete: SetNull)
+  profile     ProcessingProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  downloads   DownloadRecord[]
+
+  @@index([userId, createdAt])
+  @@index([status, queuedAt])
+}
+
+model DownloadRecord {
+  id        String   @id @default(cuid())
+  userId    String
+  assetId   String
+  jobId     String?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset VideoAsset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  job   ProcessingJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String?
+  targetId   String?
+  details    Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+/// Operational log for upload failures, processing errors, worker and system errors (admin "Errors" view).
+model SystemEvent {
+  id        String        @id @default(cuid())
+  level     EventLevel
+  category  EventCategory
+  message   String
+  details   Json?
+  userId    String?
+  jobId     String?
+  assetId   String?
+  createdAt DateTime      @default(now())
+
+  @@index([category, createdAt])
+  @@index([level, createdAt])
+}

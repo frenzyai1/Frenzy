@@ -149,3 +149,9 @@ tests/               unit + integration tests (Vitest)
 e2e/                 Playwright end-to-end tests
 docs/                setup guide and architecture
 ```
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 frenzyai1

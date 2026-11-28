@@ -59,7 +59,8 @@ The web app never handles video bytes. Uploads and downloads go directly between
 - Session validity is checked against the database on every request: disabling a user, resetting a password or "sign out everywhere" takes effect immediately (`sessionVersion`).
 - Every file lookup is scoped to the owner, and other users' files return 404. Storage is private, with signed URLs only.
 - Admin actions are recorded in `AdminAuditLog`. Admins can't disable or demote themselves or remove the last admin.
-- Security headers: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`.
+- Security headers: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`. Terminate TLS at your proxy/load balancer and add `Strict-Transport-Security` there.
+- Dependencies: `npm audit --omit=dev` reports 0 known vulnerabilities in production dependencies. The Prisma 6 CLI (dev/migration-time only, never exposed to user input) pulls in `deepmerge-ts`/`effect` versions with advisories; the fix is the Prisma 7 migration (driver adapters + `prisma.config.ts`), tracked as a follow-up.
 
 ## Data model
 

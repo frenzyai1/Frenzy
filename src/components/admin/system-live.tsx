@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { formatBytes, timeAgo } from "@/lib/utils";
+import { requestJson } from "@/lib/http-client";
 
 type QueueStats = { waiting: number; active: number; delayed: number; failed: number; completed: number; paused: boolean };
 type Snapshot = {
@@ -53,9 +54,9 @@ export function SystemLive() {
 
   async function post(url: string, body: unknown, key: string) {
     setBusy(key);
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await requestJson(url, { method: "POST", body });
     setBusy(null);
-    if (!res.ok) alert((await res.json().catch(() => ({})))?.error?.message ?? "Action failed");
+    if (!res.ok) alert(res.message);
     await load();
   }
 

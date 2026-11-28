@@ -1,4 +1,4 @@
-import type { EventCategory, EventLevel, Prisma, Role } from "@prisma/client";
+import type { EventCategory, EventLevel, JobStatus, Prisma, Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 const DAY = 86400_000;
@@ -113,9 +113,10 @@ export async function listEvents(query: { category?: string; level?: string; pag
 export async function listAllJobs(query: { q?: string; status?: string; page?: number }) {
   const pageSize = 25;
   const page = Math.max(1, query.page ?? 1);
-  const statuses = ["QUEUED", "PROCESSING", "COMPLETED", "FAILED", "CANCELED"];
+  const statuses: JobStatus[] = ["QUEUED", "PROCESSING", "COMPLETED", "FAILED", "CANCELED"];
+  const isStatus = (v: string | undefined): v is JobStatus => statuses.includes(v as JobStatus);
   const where: Prisma.ProcessingJobWhereInput = {
-    ...(statuses.includes(query.status ?? "") ? { status: query.status as never } : {}),
+    ...(isStatus(query.status) ? { status: query.status } : {}),
     ...(query.q
       ? { OR: [{ inputAsset: { originalFilename: { contains: query.q, mode: "insensitive" } } }, { user: { email: { contains: query.q, mode: "insensitive" } } }, { id: query.q }] }
       : {}),

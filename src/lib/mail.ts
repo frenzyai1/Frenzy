@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "@/lib/env";
+import { withTimeout } from "@/lib/timeout";
 
 interface Mail {
   to: string;
@@ -25,6 +26,12 @@ function getTransporter() {
       port: Number(process.env.SMTP_PORT || 587),
       secure: (process.env.SMTP_SECURE ?? "false") === "true",
       auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } : undefined,
+      // Nodemailer defaults are 2 min (connect) and 10 min (socket idle) — far longer than any
+      // HTTP request should wait. Fail within seconds and let the caller decide what to do.
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
+      dnsTimeout: 10_000,
     });
   }
   return transporter;
@@ -33,7 +40,7 @@ function getTransporter() {
 export async function sendMail(mail: Mail) {
   const mode = transportMode();
   if (mode === "smtp") {
-    await getTransporter().sendMail({ from: process.env.MAIL_FROM || "FRENZY METHOD <no-reply@localhost>", ...mail });
+    await withTimeout(getTransporter().sendMail({ from: process.env.MAIL_FROM || "FRENZY METHOD <no-reply@localhost>", ...mail }), 30_000, "SMTP send");
     return;
   }
   if (mode === "file") {

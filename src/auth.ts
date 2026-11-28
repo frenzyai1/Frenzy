@@ -70,6 +70,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
   trustHost: true,
   pages: { signIn: "/login", error: "/login" },
+  logger: {
+    error(error) {
+      // A rejected credentials sign-in (wrong password, unverified email, disabled account, rate
+      // limit) is expected user behaviour, not a server fault: log one concise line with the
+      // reason code instead of "[auth][error] CredentialsSignin" plus a stack trace.
+      const type = (error as Error & { type?: string }).type;
+      if (error instanceof CredentialsSignin || type === "CredentialsSignin") {
+        console.warn(`[auth] credentials sign-in rejected (${(error as CredentialsSignin).code ?? "credentials"})`);
+        return;
+      }
+      console.error("[auth][error]", error);
+    },
+  },
   callbacks: {
     async signIn({ account, profile }) {
       if (account?.provider !== "google") return true;

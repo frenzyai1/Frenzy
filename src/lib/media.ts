@@ -7,7 +7,8 @@ import { rateLimit } from "@/lib/rate-limit";
 import { canonicalContentType, extensionOf, isAllowedUpload, sanitizeFilename } from "@/lib/video/signature";
 import { customSettingsSchema, getBuiltInProfile, resolveSettings } from "@/lib/video/profiles";
 import { deleteObject, deletePrefix, headObject, keys, presignUpload } from "@/lib/storage";
-import { enqueueAnalyze, enqueueProcess, getQueue, QUEUE_NAMES, requestCancel } from "@/lib/queue";
+import { enqueueAnalyze, enqueueProcess, findQueueJob, QUEUE_NAMES, requestCancel } from "@/lib/queue";
+import { withTimeout } from "@/lib/timeout";
 import { logEvent } from "@/lib/events";
 
 export const ACTIVE_JOB_STATUSES = ["QUEUED", "PROCESSING"] as const;
@@ -29,7 +30,7 @@ export const createUploadSchema = z.object({
 });
 
 /** Step 1: validate and issue a signed upload URL straight to private storage. */
-export async function createUpload(userId: string, input: z.infer<typeof createUploadSchema>) {
+export async function createUpload(userId: string, input: unknown) {
   const { filename, size, contentType } = createUploadSchema.parse(input);
   const settings = await getSettings();
   if (settings.maintenanceMode) throw maintenanceError(settings.maintenanceMessage);
@@ -90,7 +91,13 @@ export async function completeUpload(userId: string, assetId: string) {
     throw new ApiError(400, "size_mismatch", "The uploaded file size doesn't match. Please try again.");
   }
   const updated = await prisma.videoAsset.update({ where: { id: asset.id }, data: { status: "UPLOADED" } });
-  await enqueueAnalyze(asset.id);
+  try {
+    await enqueueAnalyze(asset.id);
+  } catch (err) {
+    // The upload itself succeeded. The asset stays UPLOADED and the maintenance reconciler
+    // queues the analysis as soon as Redis is reachable again.
+    await logEvent({ level: "ERROR", category: "SYSTEM", message: `Queue unavailable when enqueueing analysis: ${(err as Error).message}`, userId, assetId: asset.id });
+  }
   return updated;
 }
 
@@ -108,7 +115,7 @@ export const createJobSchema = z.object({
   custom: customSettingsSchema.nullish(),
 });
 
-export async function createJob(userId: string, input: z.infer<typeof createJobSchema>) {
+export async function createJob(userId: string, input: unknown) {
   const { assetId, profileKey, custom } = createJobSchema.parse(input);
   const settings = await getSettings();
   if (settings.maintenanceMode) throw maintenanceError(settings.maintenanceMessage);
@@ -148,13 +155,23 @@ export async function cancelJob(userId: string | null, jobId: string) {
   const job = await prisma.processingJob.findFirst({ where: { id: jobId, ...(userId ? { userId } : {}) } });
   if (!job) throw new ApiError(404, "not_found", "Job not found.");
   if (job.status !== "QUEUED" && job.status !== "PROCESSING") throw new ApiError(409, "not_cancelable", "Only queued or processing jobs can be canceled.");
-  await requestCancel(job.id);
-  const bull = await getQueue(QUEUE_NAMES.process).getJob(job.id).catch(() => undefined);
-  if (bull && (await bull.isWaiting().catch(() => false) || await bull.isDelayed().catch(() => false))) await bull.remove().catch(() => undefined);
+  const flagged = await requestCancel(job.id).then(
+    () => true,
+    () => false,
+  );
+  const bull = await findQueueJob(QUEUE_NAMES.process, job.id);
+  if (bull) {
+    const removeIfPending = async () => {
+      if ((await bull.isWaiting()) || (await bull.isDelayed())) await bull.remove();
+    };
+    await withTimeout(removeIfPending(), 5_000, "queue remove").catch(() => undefined);
+  }
   if (job.status === "QUEUED") {
+    // Workers skip CANCELED jobs, so this is safe even if the queue entry could not be removed.
     return prisma.processingJob.update({ where: { id: job.id }, data: { status: "CANCELED", stage: null, completedAt: new Date() } });
   }
   // PROCESSING: the worker sees the cancel flag within ~2s and stops ffmpeg.
+  if (!flagged) throw new ApiError(503, "queue_unavailable", "We couldn't reach the processing workers to stop this job. Please try again in a moment.");
   return prisma.processingJob.update({ where: { id: job.id }, data: { stage: "canceling" } });
 }
 
@@ -169,7 +186,12 @@ export async function retryJob(userId: string | null, jobId: string) {
     where: { id: job.id },
     data: { status: "QUEUED", progress: 0, stage: null, errorCode: null, errorMessage: null, attempts: 0, queuedAt: new Date(), startedAt: null, completedAt: null, workerId: null },
   });
-  await enqueueProcess(job.id, Date.now());
+  try {
+    await enqueueProcess(job.id, Date.now());
+  } catch (err) {
+    await prisma.processingJob.update({ where: { id: job.id }, data: { stage: "waiting-for-queue" } });
+    await logEvent({ level: "ERROR", category: "SYSTEM", message: `Queue unavailable when re-enqueueing job: ${(err as Error).message}`, userId: job.userId, jobId: job.id });
+  }
   return updated;
 }
 

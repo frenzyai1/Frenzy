@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { cn, timeAgo } from "@/lib/utils";
+import { requestJson } from "@/lib/http-client";
 
 type Item = { id: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string; type: string };
 
@@ -46,8 +47,8 @@ export function NotificationBell() {
     const next = !open;
     setOpen(next);
     if (next && unread > 0) {
-      await fetch("/api/notifications", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      setUnread(0);
+      const res = await requestJson("/api/notifications", { method: "POST", body: {} });
+      if (res.ok) setUnread(0);
     }
   }
 

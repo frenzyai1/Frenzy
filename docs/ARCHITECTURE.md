@@ -42,6 +42,8 @@ The web app never handles video bytes. Uploads and downloads go directly between
 | Permanent failures (invalid media, FFmpeg errors, timeouts) fail fast with a clear reason and notification | `PermanentError` → BullMQ `UnrecoverableError` |
 | Worker crash → job lock expires → BullMQ re-queues it as *stalled* | `lockDuration`, `maxStalledCount` |
 | DB/queue drift (e.g. Redis restored from an old snapshot) → reconciler re-enqueues jobs every 5 min | `src/worker/maintenance.ts › reconcileQueues` |
+| Request paths never wait on Redis. A fail-fast connection plus explicit timeouts: rate limits fall back to an in-memory window, enqueue failures leave the job in Postgres for the reconciler, and monitoring reports "degraded". Only BullMQ *workers* use a blocking (`maxRetriesPerRequest: null`) connection. | `src/lib/redis.ts`, `src/lib/rate-limit.ts`, `src/lib/queue.ts` |
+| SMTP calls have connect/greeting/socket timeouts. A failed verification or reset email is logged to *Errors & events* and never fails sign-up. | `src/lib/mail.ts`, `src/lib/account.ts` |
 | Graceful shutdown waits for in-flight jobs (`stop_grace_period: 10m`) | `worker/index.ts` |
 | Idempotent processors (completed/canceled jobs are skipped on replay) | `transcodeJob`, `analyzeAsset` |
 | Abandoned uploads, expired files and stale scratch dirs are cleaned automatically | maintenance task every 15 min |
@@ -54,7 +56,7 @@ The web app never handles video bytes. Uploads and downloads go directly between
 
 ## Security
 
-- Passwords hashed with bcrypt (cost 12). Login, sign-up, resend, forgot and reset are rate-limited per IP/email. A constant-time path is used for unknown emails.
+- Passwords hashed with bcrypt (cost 12). Login, sign-up, resend, forgot and reset are rate-limited per IP/email. The client IP is taken from the proxy-appended end of `X-Forwarded-For` (`TRUSTED_PROXY_HOPS`), so a forged header can't dodge the limits. A constant-time path is used for unknown emails.
 - Verification and reset tokens are random 256-bit values stored as SHA-256 hashes, single-use, and expire after 24 h or 1 h.
 - Session validity is checked against the database on every request: disabling a user, resetting a password or "sign out everywhere" takes effect immediately (`sessionVersion`).
 - Every file lookup is scoped to the owner, and other users' files return 404. Storage is private, with signed URLs only.

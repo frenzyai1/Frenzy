@@ -81,3 +81,37 @@ describe("rate limiter", () => {
     expect(results[3]!.retryAfterSec).toBeGreaterThan(0);
   });
 });
+
+describe("registration when email delivery fails", () => {
+  it("still creates the account, responds normally and records the failure for admins", async () => {
+    const saved = { MAIL_TRANSPORT: process.env.MAIL_TRANSPORT, SMTP_HOST: process.env.SMTP_HOST, SMTP_PORT: process.env.SMTP_PORT };
+    process.env.MAIL_TRANSPORT = "smtp";
+    process.env.SMTP_HOST = "127.0.0.1";
+    process.env.SMTP_PORT = "1"; // nothing listens here → connection refused
+    try {
+      const email = uniqueEmail("smtpdown");
+      const t0 = Date.now();
+      const res = await registerUser({ name: "Mail Down", email, password: "frenzy1234" });
+      expect(Date.now() - t0).toBeLessThan(15_000);
+      expect(res).toEqual({ verificationRequired: true, created: true });
+      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      expect(user.emailVerified).toBeNull();
+      const event = await prisma.systemEvent.findFirst({ where: { userId: user.id, category: "AUTH", level: "ERROR" } });
+      expect(event?.message).toMatch(/Could not send verification email/);
+      expect(JSON.stringify(event)).not.toContain("frenzy1234");
+    } finally {
+      Object.assign(process.env, saved);
+    }
+  });
+});
+
+describe("concurrent registration (double submit)", () => {
+  it("answers every request normally and creates exactly one account", async () => {
+    const email = uniqueEmail("race");
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => registerUser({ name: "Race", email, password: "frenzy1234" })));
+    expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+    const created = results.filter((r) => r.status === "fulfilled" && r.value.created).length;
+    expect(created).toBe(1);
+    expect(await prisma.user.count({ where: { email } })).toBe(1);
+  });
+});

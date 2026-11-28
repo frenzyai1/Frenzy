@@ -1,4 +1,7 @@
-import { getRedis } from "@/lib/redis";
+import { getRedis, isRedisReady } from "@/lib/redis";
+import { withTimeout } from "@/lib/timeout";
+
+const MONITORING_TIMEOUT_MS = 3_000;
 import { getQueue, QUEUE_NAMES } from "@/lib/queue";
 
 export const WORKER_KEY_PREFIX = "frenzy:worker:";
@@ -25,6 +28,11 @@ export interface WorkerHeartbeat {
 }
 
 export async function listWorkers(): Promise<WorkerHeartbeat[]> {
+  if (!isRedisReady()) throw new Error(`Redis is ${getRedis().status}`);
+  return withTimeout(readHeartbeats(), MONITORING_TIMEOUT_MS, "worker heartbeats");
+}
+
+async function readHeartbeats(): Promise<WorkerHeartbeat[]> {
   const redis = getRedis();
   const keys: string[] = [];
   let cursor = "0";
@@ -42,6 +50,11 @@ export async function listWorkers(): Promise<WorkerHeartbeat[]> {
 }
 
 export async function queueSnapshot() {
+  if (!isRedisReady()) throw new Error(`Redis is ${getRedis().status}`);
+  return withTimeout(readQueueCounts(), MONITORING_TIMEOUT_MS, "queue snapshot");
+}
+
+async function readQueueCounts() {
   const out: Record<string, { waiting: number; active: number; delayed: number; failed: number; completed: number; paused: boolean }> = {};
   for (const [label, name] of Object.entries(QUEUE_NAMES)) {
     const q = getQueue(name);

@@ -8,10 +8,11 @@ import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { prisma } from "@/lib/db";
-import { createRedisConnection, getRedis } from "@/lib/redis";
+import { createWorkerConnection, getRedis } from "@/lib/redis";
 import { closeQueues, getQueue, QUEUE_NAMES } from "@/lib/queue";
 import { HEARTBEAT_TTL_SEC, WORKER_KEY_PREFIX, type WorkerHeartbeat } from "@/lib/monitoring";
 import { logEvent } from "@/lib/events";
+import { throttledErrorLog } from "@/lib/logger";
 import { ffmpegVersion } from "@/lib/video/ffmpeg";
 import { analyzeAsset, markAnalysisFailed } from "@/worker/analyze";
 import { transcodeJob } from "@/worker/transcode";
@@ -42,7 +43,7 @@ if (ROLE === "all" || ROLE === "analyze") {
           throw err;
         }
       },
-      { connection: createRedisConnection(), concurrency: ANALYZE_CONCURRENCY },
+      { connection: createWorkerConnection(), concurrency: ANALYZE_CONCURRENCY },
     ),
   );
 }
@@ -74,7 +75,7 @@ if (ROLE === "all" || ROLE === "process") {
       }
     },
     {
-      connection: createRedisConnection(),
+      connection: createWorkerConnection(),
       concurrency: CONCURRENCY,
       lockDuration: 120_000, // renewed automatically while ffmpeg runs; a crashed worker's job is re-queued as "stalled"
       stalledInterval: 60_000,
@@ -87,14 +88,14 @@ if (ROLE === "all" || ROLE === "process") {
 // Maintenance runs on every worker but BullMQ guarantees each repeatable tick executes once.
 workers.push(
   new Worker(QUEUE_NAMES.maintenance, async (job: Job<{ task: string }>) => runMaintenance(job.data.task), {
-    connection: createRedisConnection(),
+    connection: createWorkerConnection(),
     concurrency: 1,
   }),
 );
 
 for (const w of workers) {
   w.on("failed", (job, err) => console.warn(`[${w.name}] job ${job?.id} failed: ${err.message}`));
-  w.on("error", (err) => console.error(`[${w.name}]`, err.message));
+  w.on("error", throttledErrorLog(w.name));
 }
 
 async function heartbeat() {

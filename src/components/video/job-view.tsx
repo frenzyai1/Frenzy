@@ -14,6 +14,7 @@ import { ComparePlayer } from "@/components/video/compare-player";
 import { MetadataDiff, MetadataTable } from "@/components/video/metadata-table";
 import { ScoreRing } from "@/components/video/analysis-report";
 import { formatBytes, formatDate } from "@/lib/utils";
+import { requestJson } from "@/lib/http-client";
 
 const STAGES: Record<string, string> = {
   downloading: "Fetching your original from storage",
@@ -60,10 +61,9 @@ export function JobView({ initial }: { initial: JobDTO }) {
   async function action(name: "cancel" | "retry" | "delete") {
     setBusy(name);
     setError(null);
-    const res = await fetch(name === "delete" ? `/api/jobs/${job.id}` : `/api/jobs/${job.id}/${name}`, { method: name === "delete" ? "DELETE" : "POST" });
-    const data = await res.json().catch(() => ({}));
+    const res = await requestJson(name === "delete" ? `/api/jobs/${job.id}` : `/api/jobs/${job.id}/${name}`, { method: name === "delete" ? "DELETE" : "POST" });
     setBusy(null);
-    if (!res.ok) return setError(data?.error?.message ?? "Action failed");
+    if (!res.ok) return setError(res.message);
     if (name === "delete") return router.push("/dashboard/history");
     await load();
   }

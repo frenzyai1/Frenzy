@@ -72,7 +72,8 @@ export async function transcodeJob(jobId: string, ctx: TranscodeContext): Promis
   if (!job || job.status === "COMPLETED" || job.status === "CANCELED") return "skipped";
 
   const redis = getRedis();
-  const isCanceled = async () => (await redis.get(cancelKey(job.id))) === "1";
+  // A Redis hiccup must not crash the worker (this runs in a fire-and-forget progress callback).
+  const isCanceled = async () => (await redis.get(cancelKey(job.id)).catch(() => null)) === "1";
   const started = Date.now();
   let workDir: string | null = null;
   let outputAssetId: string | null = null;
@@ -189,7 +190,7 @@ export async function transcodeJob(jobId: string, ctx: TranscodeContext): Promis
     const canceled = (err instanceof FfmpegError && err.kind === "canceled") || (err instanceof PermanentError && err.code === "canceled");
     if (canceled) {
       await prisma.processingJob.update({ where: { id: job.id }, data: { status: "CANCELED", stage: null, completedAt: new Date() } });
-      await redis.del(cancelKey(job.id));
+      await redis.del(cancelKey(job.id)).catch(() => undefined);
       return "canceled";
     }
 

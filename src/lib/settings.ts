@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 /** Hard ceiling for a single upload: 1 GiB. Admins may lower it, never raise it above this. */
@@ -82,8 +83,8 @@ export async function updateSettings(patch: Partial<PlatformSettings>, actorId: 
     changedKeys.map((key) =>
       prisma.systemSetting.upsert({
         where: { key },
-        create: { key, value: next[key] as never, updatedById: actorId },
-        update: { value: next[key] as never, updatedById: actorId },
+        create: { key, value: next[key] satisfies Prisma.InputJsonValue, updatedById: actorId },
+        update: { value: next[key] satisfies Prisma.InputJsonValue, updatedById: actorId },
       }),
     ),
   );

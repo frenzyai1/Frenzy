@@ -61,6 +61,8 @@ npm run worker                # in another terminal: FFmpeg worker (run as many 
 
 Without SMTP configured, verification and reset links are printed in the web server's log.
 
+On **Windows**, follow [docs/SETUP.md → Local development on Windows](docs/SETUP.md#8-local-development-on-windows). If sign-up or login misbehaves, see [Troubleshooting](docs/SETUP.md#9-troubleshooting).
+
 Make yourself admin: put your email in `ADMIN_EMAILS` before registering, or run `npm run admin:promote -- you@example.com`.
 
 ---

@@ -18,6 +18,6 @@ export const GET = route(async (req) => {
 /** Starts an optimization. Free and unlimited — no credits are checked or deducted. */
 export const POST = route(async (req) => {
   const user = await requireApiUser();
-  const job = await createJob(user.id, (await readJson(req)) as never);
+  const job = await createJob(user.id, await readJson(req));
   return json({ job: await getUserJob(user.id, job.id) }, { status: 201 });
 });

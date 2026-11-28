@@ -1,27 +1,27 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-export function LogoMark({ className }: { className?: string }) {
+export function LogoMark({ className, gradientId = "fm-g" }: { className?: string; gradientId?: string }) {
   return (
     <svg viewBox="0 0 40 40" className={cn("size-8", className)} aria-hidden>
       <defs>
-        <linearGradient id="fm-g" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#00c2ff" />
           <stop offset="0.6" stopColor="#1f8bff" />
           <stop offset="1" stopColor="#0b5fd6" />
         </linearGradient>
       </defs>
-      <rect x="1" y="1" width="38" height="38" rx="10" fill="#05070c" stroke="url(#fm-g)" strokeWidth="1.5" />
-      <path d="M13 10h15l-2.2 4.6H18.6l-1.2 3.2h7.4L22.6 22h-6.6L13.6 30H9.4L13 10Z" fill="url(#fm-g)" />
+      <rect x="1" y="1" width="38" height="38" rx="10" fill="#05070c" stroke={`url(#${gradientId})`} strokeWidth="1.5" />
+      <path d="M13 10h15l-2.2 4.6H18.6l-1.2 3.2h7.4L22.6 22h-6.6L13.6 30H9.4L13 10Z" fill={`url(#${gradientId})`} />
       <path d="M24.5 23.5 31 17l-2.6 6.2H31L24 31l2.4-7.5h-1.9Z" fill="#eef2f7" opacity="0.92" />
     </svg>
   );
 }
 
-export function Logo({ href = "/", className, compact }: { href?: string; className?: string; compact?: boolean }) {
+export function Logo({ href = "/", className, compact, gradientId }: { href?: string; className?: string; compact?: boolean; gradientId?: string }) {
   return (
     <Link href={href} className={cn("group inline-flex items-center gap-2.5", className)} aria-label="FRENZY METHOD home">
-      <LogoMark className="shrink-0 transition-transform duration-300 group-hover:scale-105" />
+      <LogoMark gradientId={gradientId} className="shrink-0 transition-transform duration-300 group-hover:scale-105" />
       {!compact && (
         <span className="whitespace-nowrap font-display text-[13px] font-bold tracking-[0.16em] text-chrome sm:text-[15px] sm:tracking-[0.18em]">
           FRENZY<span className="text-volt-gradient"> METHOD</span>

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const DIR = path.resolve(import.meta.dirname, "../tmp/fixtures");
+const DIR = path.resolve(process.cwd(), "tmp/fixtures");
 
 /** Generates small synthetic test videos with ffmpeg's lavfi sources (cached). */
 export function fixture(name: "landscape.mp4" | "portrait.mov" | "prores.mov" | "tiny.mp4" | "fake.mp4" | "silent.mp4"): string {

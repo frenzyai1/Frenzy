@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: frenzy, POSTGRES_PASSWORD: frenzy, POSTGRES_DB: frenzy_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U frenzy" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://frenzy:frenzy@localhost:5432/frenzy_test?schema=public
+      AUTH_SECRET: ci-only-secret-0123456789abcdefghijklmnop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install "moto[server]" && (moto_server -H 127.0.0.1 -p 9000 &)
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:integration
+      - run: npm run build

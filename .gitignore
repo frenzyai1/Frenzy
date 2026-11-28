@@ -167,3 +167,5 @@ next-env.d.ts
 .env.*.local
 /tmp/
 .DS_Store
+tmp/
+.mail/

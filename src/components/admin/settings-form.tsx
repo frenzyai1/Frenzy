@@ -7,6 +7,7 @@ import { Field, Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
+import { requestJson } from "@/lib/http-client";
 
 type NumKey = { [K in keyof PlatformSettings]: PlatformSettings[K] extends number ? K : never }[keyof PlatformSettings];
 
@@ -48,11 +49,10 @@ export function SettingsForm({ initial, descriptions }: { initial: PlatformSetti
   async function save(patch: Partial<PlatformSettings>) {
     setBusy(true);
     setMsg(null);
-    const res = await fetch("/api/admin/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
-    const data = await res.json().catch(() => ({}));
+    const res = await requestJson<{ settings: PlatformSettings }>("/api/admin/settings", { method: "PUT", body: patch });
     setBusy(false);
-    if (!res.ok) return setMsg({ tone: "danger", text: data?.error?.message ?? "Save failed" });
-    setV(data.settings);
+    if (!res.ok) return setMsg({ tone: "danger", text: res.message });
+    setV(res.data.settings);
     setMsg({ tone: "success", text: "Settings saved and applied." });
   }
 

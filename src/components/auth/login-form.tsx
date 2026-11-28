@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
+import { requestJson } from "@/lib/http-client";
 
 const MESSAGES: Record<string, string> = {
   email_not_verified: "Please verify your email address before signing in.",
@@ -30,7 +31,14 @@ export function LoginForm({ callbackUrl, initialError, notice }: { callbackUrl: 
     setLoading(true);
     setError(null);
     setNeedsVerification(false);
-    const res = await signIn("credentials", { email, password, redirect: false });
+    let res: Awaited<ReturnType<typeof signIn>> | undefined;
+    try {
+      res = await signIn("credentials", { email, password, redirect: false });
+    } catch {
+      setLoading(false);
+      setError("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     if (!res || res.error) {
       setLoading(false);
       const code = res?.code && res.code !== "credentials" ? res.code : null;
@@ -42,12 +50,9 @@ export function LoginForm({ callbackUrl, initialError, notice }: { callbackUrl: 
   }
 
   async function resend() {
-    await fetch("/api/account/resend-verification", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    setResent(true);
+    const res = await requestJson("/api/account/resend-verification", { method: "POST", body: { email } });
+    if (res.ok) setResent(true);
+    else setError(res.message);
   }
 
   return (

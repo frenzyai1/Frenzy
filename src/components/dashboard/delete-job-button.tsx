@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
+import { requestJson } from "@/lib/http-client";
 
 export function DeleteJobButton({ jobId }: { jobId: string }) {
   const router = useRouter();
@@ -16,9 +17,9 @@ export function DeleteJobButton({ jobId }: { jobId: string }) {
       onClick={async () => {
         if (!confirm("Delete this job and its optimized file?")) return;
         setBusy(true);
-        const res = await fetch(`/api/jobs/${jobId}`, { method: "DELETE" });
+        const res = await requestJson(`/api/jobs/${jobId}`, { method: "DELETE" });
         setBusy(false);
-        if (!res.ok) alert((await res.json().catch(() => ({})))?.error?.message ?? "Delete failed");
+        if (!res.ok) alert(res.message);
         router.refresh();
       }}
       className="grid size-8 place-items-center rounded-lg text-silver-mute transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-50"

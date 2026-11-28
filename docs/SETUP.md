@@ -118,9 +118,48 @@ The "Continue with Google" button appears automatically once both are set. Googl
 - Or promote an existing account: `npm run admin:promote -- you@example.com`
 - Or bootstrap one during seeding: set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`, then run `npm run db:seed`.
 
-## 8. Production checklist
+## 8. Local development on Windows
 
-- [ ] HTTPS in front of the web app (`APP_URL` uses `https://`)
+Everything runs on Windows 10/11 with Node.js 22. You need three local services. The simplest option is **Docker Desktop**:
+
+```powershell
+docker run -d --name frenzy-postgres -e POSTGRES_USER=frenzy -e POSTGRES_PASSWORD=frenzy -e POSTGRES_DB=frenzy -p 5432:5432 postgres:16-alpine
+docker run -d --name frenzy-redis -p 6379:6379 redis:7-alpine redis-server --appendonly yes --maxmemory-policy noeviction
+docker run -d --name frenzy-minio -e MINIO_ROOT_USER=frenzy -e MINIO_ROOT_PASSWORD=frenzy-secret-change-me -p 9000:9000 -p 9001:9001 minio/minio server /data --console-address ":9001"
+```
+
+Without Docker:
+- **Redis**: Redis has no official native Windows build. Use [Memurai](https://www.memurai.com/) (Redis-compatible Windows service), or Redis inside WSL2 (`sudo apt install redis-server`). `REDIS_URL=redis://localhost:6379` works for both.
+- **PostgreSQL**: the official Windows installer from postgresql.org.
+- **FFmpeg** (worker only): `winget install Gyan.FFmpeg`, then open a new terminal so `ffmpeg`/`ffprobe` are on `PATH` (or set `FFMPEG_PATH`/`FFPROBE_PATH` to the full `.exe` paths).
+
+Then, in the project folder (PowerShell or the VS Code terminal):
+
+```powershell
+npm install
+npm run db:migrate
+npm run db:seed
+npm run storage:setup
+npm run dev          # terminal 1 → http://localhost:3000
+npm run worker       # terminal 2 → FFmpeg worker
+```
+
+Check everything is reachable at http://localhost:3000/api/health. It should return `{"ok":true,"db":true,"redis":true,"storage":true}`.
+
+## 9. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Terminal shows `[redis:app] unavailable: connect ECONNREFUSED` | Redis isn't running or `REDIS_URL` is wrong | Start Redis (see above), then check `/api/health`. Sign-up and login keep working meanwhile: rate limits fall back to memory and new jobs wait in Postgres. |
+| `[auth] credentials sign-in rejected (credentials)` | Wrong email or password. This is a normal log line, not a crash. | — |
+| `… rejected (email_not_verified)` | The account hasn't clicked its verification link | Without SMTP the link is printed in the `npm run dev` terminal. Or sign in and use "Resend verification email". |
+| `[mail] verification email failed` + an entry in Admin → Errors | SMTP host, port or credentials wrong, or the provider is blocking | Fix the `SMTP_*` values. The account is still created; use "Resend verification email". |
+| `[register] still waiting at "<stage>"` | A dependency is slow; the stage name says which one | Check that service. Set `LOG_LEVEL=debug` to see timings for every sign-up. |
+| Uploads stay "Uploaded" and never analyze | No worker running, or Redis down | Start `npm run worker` and Redis. Pending work is re-queued automatically within 5 minutes. |
+
+## 10. Production checklist
+
+- [ ] HTTPS in front of the web app (`APP_URL` uses `https://`), with `TRUSTED_PROXY_HOPS` set to the number of proxies in front of it
 - [ ] `AUTH_SECRET` set, the same on all web instances
 - [ ] `npm run db:migrate` runs on every deploy
 - [ ] Redis persistent with `noeviction`

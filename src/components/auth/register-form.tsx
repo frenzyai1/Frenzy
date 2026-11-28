@@ -6,6 +6,7 @@ import { MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
+import { requestJson } from "@/lib/http-client";
 
 export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
@@ -17,29 +18,29 @@ export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const res = await fetch("/api/account/register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setLoading(false);
-      setError(data?.error?.message ?? "Could not create your account.");
-      return;
+    let navigating = false;
+    try {
+      const res = await requestJson<{ verificationRequired: boolean }>("/api/account/register", { method: "POST", body: form });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      if (res.data.verificationRequired) {
+        setSentTo(form.email);
+        return;
+      }
+      const login = await signIn("credentials", { email: form.email, password: form.password, redirect: false });
+      if (!login || login.error) {
+        setError("Account created, but automatic sign-in failed. Please sign in.");
+        return;
+      }
+      navigating = true;
+      window.location.assign(callbackUrl);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      if (!navigating) setLoading(false);
     }
-    if (data.verificationRequired) {
-      setSentTo(form.email);
-      setLoading(false);
-      return;
-    }
-    const login = await signIn("credentials", { email: form.email, password: form.password, redirect: false });
-    if (login?.error) {
-      setLoading(false);
-      setError("Account created, but automatic sign-in failed. Please sign in.");
-      return;
-    }
-    window.location.assign(callbackUrl);
   }
 
   if (sentTo) {
@@ -51,6 +52,9 @@ export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
         <p className="font-display text-lg font-semibold text-silver-bright">Check your inbox</p>
         <p className="text-sm text-silver-dim">
           We sent a verification link to <span className="text-silver-bright">{sentTo}</span>. Click it to activate your free account.
+        </p>
+        <p className="text-xs text-silver-mute">
+          Nothing after a few minutes? Check your spam folder, or sign in and choose “Resend verification email”.
         </p>
       </div>
     );

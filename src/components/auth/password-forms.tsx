@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
+import { requestJson } from "@/lib/http-client";
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
@@ -16,15 +17,10 @@ export function ForgotPasswordForm() {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const res = await fetch("/api/account/forgot-password", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
+    const res = await requestJson("/api/account/forgot-password", { method: "POST", body: { email } });
     setLoading(false);
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data?.error?.message ?? "Something went wrong.");
+      setError(res.message);
       return;
     }
     setDone(true);
@@ -61,15 +57,10 @@ export function ResetPasswordForm({ email, token }: { email: string; token: stri
     }
     setLoading(true);
     setError(null);
-    const res = await fetch("/api/account/reset-password", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, token, password }),
-    });
+    const res = await requestJson("/api/account/reset-password", { method: "POST", body: { email, token, password } });
     setLoading(false);
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setError(data?.error?.message ?? "Could not reset your password.");
+      setError(res.message);
       return;
     }
     setDone(true);

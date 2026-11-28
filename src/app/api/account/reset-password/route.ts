@@ -6,6 +6,6 @@ import { getClientIp } from "@/lib/request";
 export const POST = route(async (req) => {
   const rl = await rateLimit("reset", getClientIp(req.headers), 20, 15 * 60);
   if (!rl.ok) throw new ApiError(429, "rate_limited", "Too many attempts. Please try again later.");
-  await resetPassword((await readJson(req)) as never);
+  await resetPassword(await readJson(req));
   return json({ ok: true });
 });
